@@ -1,0 +1,83 @@
+version: "3.9"
+
+# Adaptive-RAG V2 — Docker Compose
+#
+# This compose file starts only the application services.
+# External managed services are configured via environment variables:
+#   - Qdrant: QDRANT_URL / QDRANT_API_KEY (e.g., Qdrant Cloud)
+#   - MongoDB: MONGODB_URL (e.g., MongoDB Atlas)
+#   - OpenAI: OPENAI_API_KEY
+#   - Tavily: TAVILY_API_KEY
+#
+# For local development with self-hosted Qdrant and MongoDB, uncomment
+# the qdrant and mongodb service blocks below.
+#
+# Usage:
+#   cp .env.example .env   # fill in API keys
+#   docker-compose up
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: api
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - BACKEND_URL=http://api:8000
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: streamlit
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    environment:
+      - BACKEND_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Optional: self-hosted Qdrant (uncomment if not using Qdrant Cloud)
+  # ---------------------------------------------------------------------------
+  # qdrant:
+  #   image: qdrant/qdrant:latest
+  #   ports:
+  #     - "6333:6333"
+  #   volumes:
+  #     - qdrant_storage:/qdrant/storage
+  #   environment:
+  #     - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:-}
+  #   restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Optional: self-hosted MongoDB (uncomment if not using MongoDB Atlas)
+  # ---------------------------------------------------------------------------
+  # mongodb:
+  #   image: mongo:7
+  #   ports:
+  #     - "27017:27017"
+  #   volumes:
+  #     - mongo_data:/data/db
+  #   environment:
+  #     - MONGO_INITDB_DATABASE=adaptive_rag
+  #   restart: unless-stopped
+
+# volumes:
+#   qdrant_storage:
+#   mongo_data:

@@ -1,13 +1,27 @@
 """
-OpenAI LLM initialization and configuration.
+OpenAI LLM and embeddings singletons.
+
+api_key is passed only when explicitly configured; otherwise OpenAI falls
+back to the OPENAI_API_KEY environment variable.  This lets tests set a
+fake key in os.environ without needing a real .env file.
+
+Import as:
+    from src.llms.openai import llm, embeddings
 """
 
-import os
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from src.config.settings import settings
 
-load_dotenv()
-os.environ["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY", "")
+_api_key = settings.OPENAI_API_KEY or None  # None → OpenAI reads OPENAI_API_KEY env var
 
-llm = ChatOpenAI(model="gpt-4o")
+llm = ChatOpenAI(
+    model="gpt-4o",
+    api_key=_api_key,
+    temperature=0,
+)
+
+embeddings = OpenAIEmbeddings(
+    model="text-embedding-ada-002",
+    api_key=_api_key,
+)

@@ -1,79 +1,65 @@
 """
-Home page for Streamlit authentication interface.
+Home / session-entry page for Adaptive-RAG V2.
+
+No username/password login.  The user enters or accepts a session ID,
+which is used as both their chat-history key and Qdrant document-ownership
+key (user_id).  A random UUID is pre-filled so it is usable out-of-the-box.
 """
 
+import uuid
 import logging
 
 import streamlit as st
 
-from utils.api_client import create_user, login_user, get_api_token
-
-# Hide sidebar for cleaner look
-hide_sidebar_style = """
-    <style>
-        [data-testid="stSidebarNav"] {
-            display: none;
-        }
-    </style>
-"""
-st.markdown(hide_sidebar_style, unsafe_allow_html=True)
-
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
-    filename="app.log",
-    filemode="a",
 )
 logger = logging.getLogger(__name__)
 
-st.set_page_config(page_title="LangGraph Chat - Login")
+st.set_page_config(page_title="Adaptive-RAG — Start Session", page_icon="🔍")
 
-st.title("🔐 Welcome to LangGraph Assistant")
+st.title("Adaptive-RAG V2")
+st.caption("Document-aware chat · Adaptive routing · Session-isolated retrieval")
 
-token = ""
+st.markdown("---")
 
-# Step 1: Fetch API token only once per session
-if "session_id" not in st.session_state:
-    token = get_api_token()
-    if token:
-        st.session_state["session_id"] = token
-        st.success("API token initialized.")
+# Pre-fill a UUID so users can start immediately
+default_session_id = st.session_state.get("session_id", str(uuid.uuid4()))
+
+with st.form("session_form"):
+    session_id = st.text_input(
+        "Session ID",
+        value=default_session_id,
+        help=(
+            "Your session ID scopes all uploaded documents and chat history. "
+            "Use the same ID across browser tabs to share context."
+        ),
+    )
+    submitted = st.form_submit_button("Start Session", use_container_width=True)
+
+if submitted:
+    session_id = session_id.strip()
+    if not session_id:
+        st.error("Session ID cannot be empty.")
     else:
-        st.error("Failed to initialize API token.")
-        st.stop()
+        st.session_state["session_id"] = session_id
+        st.session_state["chat_history"] = []
+        st.session_state["uploaded_files"] = {}
+        logger.info("Session started: %s", session_id)
+        st.success(f"Session started: `{session_id}`")
+        st.switch_page("pages/chat.py")
 
-# Step 2: Render login/signup form
-with st.form("auth_form"):
-    username = st.text_input("Username")
-    password = st.text_input("Password", type="password")
-    mode = st.radio("Choose action:", ["Login", "Create Account"])
-    submit = st.form_submit_button("Submit")
+st.markdown("---")
+st.markdown(
+    """
+    **How it works**
 
-# Step 3: Handle login/account creation
-if submit:
-    if not username or not password:
-        st.error("Username and password required.")
-    else:
-        if mode == "Create Account":
-            success = create_user(username, password, st.session_state["session_id"])
-            if success:
-                st.success("User created. Please log in.")
-            else:
-                st.error("User creation failed.")
-        else:
-            response = login_user(username, password, st.session_state["session_id"])
-            if response and response.get("jwt"):
-                st.session_state["jwt_token"] = response["jwt"]
-                st.session_state["username"] = username
-                st.switch_page("pages/Chat.py")
-            else:
-                st.error("Login failed. Downstream API error: Received empty JWT token.")
-
-# Debug logs section
-with st.expander("📜 Debug Logs"):
-    try:
-        with open("app.log", "r") as log_file:
-            st.text(log_file.read())
-    except FileNotFoundError:
-        st.warning("Log file not found yet.")
+    1. Enter any string as your Session ID (a UUID is pre-filled).
+    2. Upload PDF or TXT documents in the chat sidebar.
+    3. Ask questions — the system adaptively routes to:
+       - **Index search** — retrieves from your uploaded documents
+       - **Web search** — uses Tavily for live web results
+       - **General LLM** — direct GPT-4o response for factual/general queries
+    """
+)

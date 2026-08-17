@@ -1,88 +1,89 @@
 """
-Tools for graph routing and document grading.
+Conditional edge routing functions for the LangGraph workflow.
+
+These functions are pure (no I/O) and deterministic.  They inspect state
+fields and return a node name string that LangGraph uses to dispatch to the
+next node.
+
+Stage A:
+  route_after_classify — dispatch from classify_query to the three paths
+
+Stage B:
+  route_after_grade    — decide rewrite / generate / web escalation
+  route_after_verify   — decide END vs regenerate
 """
 
 from typing import Literal
 
-from langchain_core.prompts import PromptTemplate
+from langgraph.constants import END
 
-from src.config.settings import Config
-from src.llms.openai import llm
 from src.models.state import State
-from src.models.verification_result import VerificationResult
-
-config = Config()
 
 
-def routing_tool(state: State) -> Literal["retriever", "general_llm", "web_search"]:
+# ---------------------------------------------------------------------------
+# Stage A routing
+# ---------------------------------------------------------------------------
+
+def route_after_classify(
+    state: State,
+) -> Literal["retrieve_chunks", "web_search", "general_llm"]:
     """
-    Route the graph to the appropriate node based on query classification.
+    Map the classifier's route decision to the first downstream node.
 
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        The next node to execute: "retriever", "general_llm", or "web_search".
+    "index"   → retrieve_chunks
+    "search"  → web_search
+    "general" → general_llm  (default fallback for unrecognised values)
     """
-    if state["route"] == "index":
-        return "retriever"
-    elif state["route"] == "general":
-        return "general_llm"
-    else:
+    route = state.get("route", "general")
+    if route == "index":
+        return "retrieve_chunks"
+    if route == "search":
         return "web_search"
+    return "general_llm"
 
 
-def doc_tool(state: State) -> Literal["rewrite", "generate"]:
+# ---------------------------------------------------------------------------
+# Stage B routing
+# ---------------------------------------------------------------------------
+
+def route_after_grade(
+    state: State,
+) -> Literal["generate", "rewrite_query", "web_search"]:
     """
-    Determine whether the query needs rewriting based on grading score.
+    After grade_context, decide the next action.
 
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        The next node: "generate" if score is "yes", otherwise "rewrite".
+    Logic:
+      - If relevant_chunks is non-empty (grader said "sufficient") → generate
+      - If retry_count < MAX_RETRIES → rewrite_query (loop back to retrieve)
+      - If retry_count >= MAX_RETRIES → web_search (escalate; fresh retrieval)
     """
-    score = state["binary_score"]
-    print(f"[doc_tool] Routing based on score: {score}")
-    if score == "yes":
+    if state.get("relevant_chunks"):
         return "generate"
-    else:
-        return "rewrite"
+
+    retry_count = state.get("retry_count", 0)
+    max_retries = state.get("MAX_RETRIES", 2)
+
+    if retry_count < max_retries:
+        return "rewrite_query"
+
+    # Retrieval has failed after MAX_RETRIES rewrites — escalate to web search.
+    return "web_search"
 
 
-def verify_answer(state: State) -> Literal["__end__", "generate"]:
+def route_after_verify(
+    state: State,
+) -> Literal["__end__", "regenerate"]:
     """
-    Verify whether the final answer is faithful to the retrieved context.
+    After verify_answer, decide whether to accept or regenerate.
 
-    Args:
-        state (State): The current state of the graph.
-
-    Returns:
-        "__end__" if answer is faithful, otherwise "generate" to retry.
+    Logic:
+      - If faithful → END
+      - If already regenerated (one regeneration limit) → END (best-effort)
+      - Otherwise → regenerate
     """
-    if state["route"] == "general":
-        return "__end__"
-
-    question = state["latest_query"]
-    context = state["messages"][-1].content
-    final_answer = state["messages"][-1].content
-
-    verify_prompt = PromptTemplate(
-        template=config.prompt("verify_prompt"),
-        input_variables=["question", "context", "final_answer"]
-    )
-    llm_with_verification = llm.with_structured_output(VerificationResult)
-
-    verify_chain = verify_prompt | llm_with_verification
-
-    result = verify_chain.invoke({
-        "question": question,
-        "context": context,
-        "final_answer": final_answer
-    })
-
-    if result.faithful:
-        return "__end__"
-    else:
-        print("Generating again as answer is not faithful.")
-        return "generate"
+    if state.get("is_faithful", True):
+        return END
+    if state.get("regenerated", False):
+        # Already regenerated once — avoid infinite loops; accept best-effort answer.
+        return END
+    return "regenerate"

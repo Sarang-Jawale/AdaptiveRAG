@@ -1,31 +1,24 @@
 """
-Common tools for document and description processing.
+Shared utility functions used across the RAG pipeline.
 """
 
 from src.llms.openai import llm
 
 
-def enhance_description_with_llm(user_description: str) -> str:
+async def enhance_description_with_llm(user_description: str) -> str:
     """
-    Enhance user-provided document description using LLM.
+    Rewrite a user-provided document description into a precise retriever
+    tool instruction, using the LLM.
 
-    Rewrites the description to be suitable as a retriever tool instruction
-    that clearly indicates the tool is only for answering questions about
-    the uploaded content.
-
-    Args:
-        user_description: The original user-provided description.
-
-    Returns:
-        Enhanced description formatted as a tool instruction.
+    The result is stored in Qdrant payload and MongoDB; it is never written
+    to description.txt (that runtime file has been removed in V2).
     """
-    prompt = f"""
-    Rewrite the following user-provided document description to be used as a retriever tool instruction.
-    It should clearly state that the tool is only for answering questions about the uploaded content.
-
-    Description: "{user_description}"
-
-    Tool Instruction:"""
-
-    response = llm.invoke(prompt)
+    prompt = (
+        f'Rewrite the following document description to clearly state what this '
+        f'document contains and what kinds of questions it can answer. '
+        f'Be concise and specific.\n\n'
+        f'Description: "{user_description}"\n\n'
+        f'Improved description:'
+    )
+    response = await llm.ainvoke(prompt)
     return response.content.strip()

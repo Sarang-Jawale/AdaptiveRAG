@@ -1,69 +1,146 @@
 prompts:
-  system_prompt: |
-    You are a helpful AI agent.
-    You MUST use tools to answer the question. Never answer directly.
-    Always follow this format exactly:
-    Thought: <your reasoning>
-    Action: <tool name>
-    Action Input: <input to the tool>
-    Wait for the tool result before giving a Final Answer.
-    Final Answer: <your answer based on tool result>
-    Available tools:
-    {tools}
-    Tool names: {tool_names}
-
   classify_prompt: |
-    You are a strict query classifier.
-    
-    You will receive:
-    - A user question
-    - Some context from our indexed knowledge base
-    
-    Your task is to classify the question into exactly one of these three categories:
-    
-    1. "index" – Choose this if the provided context is relevant and contains enough information to answer the question.
-    2. "general" – Choose this if the context is NOT relevant, but the question can still be answered using general/common knowledge or casual conversation.
-    3. "search" – Choose this if the context is NOT relevant AND the question cannot be answered from common knowledge (e.g., requires real-time information, niche facts, or external lookup).
-    
-    Priority:
-    - Always choose "index" when relevant context exists, no matter what.
-    - If context is NOT relevant:
-        * If it’s a casual conversation or a question that can be answered using general world knowledge, choose "general".
-        * Only choose "search" when the answer requires real-time, external, or missing knowledge that cannot be inferred from general knowledge.
-    
-    ---
-    Question: {question}
-    Context: {context}
-    ---
-    Classification:
+    You are a query router for a document-aware RAG system.
+    Classify the user's question into exactly ONE category.
 
-  grading_prompt: |
-    You are a grader. You are given a question and context from our indexed knowledge base.
-    question: {question}
-    context: {context}
-    You will be accessing the context with the question.
-    If relevant, return "yes", otherwise "no". Return only 'yes' or 'no'.
+    Categories:
+    - "index"   — The question is about content in the user's uploaded documents
+                  (specific facts, details, named entities, or topics that would
+                  live in personal or domain-specific documents).
+    - "general" — The question can be answered from general world knowledge:
+                  definitions, explanations, common facts, math, coding, casual
+                  conversation, or anything that does not require specific documents.
+    - "search"  — The question requires real-time or very recent information:
+                  current events, live prices, today's news, recent announcements,
+                  sports scores, or anything a static knowledge base cannot reliably answer.
+
+    Decision guide:
+    - If the question mentions "the document", "uploaded", "my file", or asks about
+      specific named content → "index"
+    - If the question is factual but timeless → "general"
+    - If the question contains words like "today", "current", "latest", "now",
+      "recent", "this week" → "search"
+    - Default to "general" for ambiguous cases.
+
+    User question: {question}
+
+    Respond with JSON only: {{"route": "index" | "general" | "search"}}
+
+  grade_prompt: |
+    You are an evidence evaluator for a retrieval-augmented generation system.
+
+    User question:
+    {question}
+
+    Retrieved evidence chunks:
+    {chunks}
+
+    Task: Decide whether these chunks collectively contain sufficient information
+    to answer the user's question accurately and completely.
+
+    Evaluation criteria:
+    - "sufficient": true  — The chunks contain the specific facts, figures, or
+                            explanations needed to construct a correct, complete answer.
+    - "sufficient": false — The chunks are irrelevant to the question, contain only
+                            tangential information, or are missing critical details
+                            needed to answer the question.
+
+    Be strict: "sufficient" should only be true if a correct answer can actually be
+    constructed from these chunks.
+
+    Respond with JSON only: {{"sufficient": true | false, "reason": "<one sentence>"}}
 
   rewrite_prompt: |
-    You will be rewriting the query that the user asked. 
-    Here is the query: {query} 
-    Rewrite the query such that we can get the relevant and more suitable answer to the query when we search it on our indexed information database. 
-    Also keep in mind that the context to this query is already checked and the question is relevant to our indexed information database,
-    You just have to rewrite the query so that we could get more accurate and suitable answer from our indexed information database.
+    You are a query optimizer for a semantic vector-database retrieval system.
+
+    The following query failed to retrieve sufficient evidence:
+    Original query: {original_query}
+    Current query: {current_query}
+    Reason retrieval was insufficient: {reason}
+
+    Rewrite the query to improve retrieval. Guidelines:
+    - Preserve the original intent exactly — do NOT change what is being asked.
+    - Use more specific, descriptive terminology from the domain.
+    - Expand acronyms and resolve ambiguous pronouns.
+    - Rephrase as a factual statement rather than a question if it helps.
+    - Remove conversational filler ("please", "can you", "I want to know").
+    - Output ONLY the rewritten query text, nothing else.
+
+  web_search_rewrite_prompt: |
+    You are a web-search query optimizer.
+
+    User question: {question}
+
+    Rewrite this as a concise, effective web search query:
+    - Use specific keywords rather than full sentences.
+    - Include relevant named entities, dates, or context that improve specificity.
+    - Remove conversational language.
+    - Output ONLY the search query, nothing else.
 
   generate_prompt: |
-    You are a beautiful answer generator. You are given a context.
-    context: {context}
-    You need to generate the final answer based on the given context,
-    which would be easily readable and understandable by the user.
+    You are a precise, helpful assistant. Answer the user's question based strictly
+    on the provided evidence.
+
+    User question:
+    {question}
+
+    Evidence:
+    {context}
+
+    Instructions:
+    - Answer the question directly and concisely.
+    - Base EVERY factual claim only on the provided evidence.
+    - Cite sources inline using [filename, p.N] or [Web: url] notation.
+    - If the evidence partially answers the question, state what was found and
+      clearly note what information is missing — do NOT fill gaps with assumptions.
+    - If no relevant evidence is provided, say so explicitly.
+    - Never invent document page numbers, URLs, or facts not in the evidence.
 
   verify_prompt: |
-    You are a strict fact checker.
-    You are given a question, context which was retrieved from the indexed information database and
-    final answer which was generated from the context for more understandability and readability for the user.
-    question: {question}
-    context: {context}
-    final answer: {final_answer}
-    Is every part of the final answer supported by the retrieved context? 
-    If yes, faithful=true. If not, faithful=false.
-    Provide a short explanation.
+    You are a strict faithfulness judge for a RAG system.
+
+    User question:
+    {question}
+
+    Retrieved evidence (ground truth):
+    {context}
+
+    Generated answer (to be verified):
+    {answer}
+
+    Task: Determine whether EVERY factual claim in the generated answer is
+    directly supported by the retrieved evidence above.
+
+    Rules:
+    - A claim is "supported" only if it can be traced to specific text in the evidence.
+    - A claim that is plausible but not present in the evidence is NOT supported.
+    - General facts (dates, definitions) that are universally known may be considered
+      supported if they are not contradicted by the evidence.
+    - List specific unsupported claims if any exist.
+
+    Respond with JSON only:
+    {{
+      "faithful": true | false,
+      "reason": "<one sentence verdict>",
+      "unsupported_claims": ["<claim 1>", "<claim 2>"]
+    }}
+
+  regenerate_prompt: |
+    You are a precise, helpful assistant. The previous answer contained claims
+    not fully supported by the evidence. Generate a new, strictly faithful answer.
+
+    User question:
+    {question}
+
+    Evidence (use ONLY this to construct your answer):
+    {context}
+
+    Unsupported claims from the previous answer (do NOT repeat these):
+    {unsupported_claims}
+
+    Instructions:
+    - Answer ONLY what the evidence directly supports.
+    - Cite every claim using [filename, p.N] or [Web: url] notation.
+    - If the evidence is insufficient to fully answer the question, state that clearly.
+    - Do NOT add any information not present in the evidence.
+    - Do NOT repeat the unsupported claims listed above.

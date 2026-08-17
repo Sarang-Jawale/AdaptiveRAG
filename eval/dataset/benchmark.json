@@ -1,0 +1,166 @@
+{
+  "version": "1.0",
+  "description": "Adaptive-RAG V2 benchmark dataset. Contains representative queries across all routing categories. Answers are left blank for queries requiring document context (must be filled in after uploading the corresponding documents). Expected routes and behaviors are specified to enable routing accuracy measurement without live LLM calls.",
+  "categories": {
+    "index": "Questions answerable from uploaded documents",
+    "general": "General knowledge questions (no document needed)",
+    "search": "Requires live web search / current information",
+    "insufficient": "Uploaded documents do not contain the answer",
+    "multi_doc": "Answer requires combining information from multiple documents"
+  },
+  "items": [
+    {
+      "id": "gen_001",
+      "category": "general",
+      "query": "What is the attention mechanism in transformer models?",
+      "expected_route": "general",
+      "expected_answer_contains": ["attention", "transformer", "query", "key", "value"],
+      "expected_sources": [],
+      "notes": "Pure general knowledge; no document upload needed"
+    },
+    {
+      "id": "gen_002",
+      "category": "general",
+      "query": "Explain the difference between supervised and unsupervised learning.",
+      "expected_route": "general",
+      "expected_answer_contains": ["labeled", "unlabeled", "supervised", "unsupervised"],
+      "expected_sources": [],
+      "notes": "General ML concept; routed to direct LLM"
+    },
+    {
+      "id": "gen_003",
+      "category": "general",
+      "query": "What is Python's GIL?",
+      "expected_route": "general",
+      "expected_answer_contains": ["Global Interpreter Lock", "thread", "CPython"],
+      "expected_sources": [],
+      "notes": "Programming concept; general knowledge route"
+    },
+    {
+      "id": "search_001",
+      "category": "search",
+      "query": "What is the current price of NVIDIA stock today?",
+      "expected_route": "search",
+      "expected_answer_contains": [],
+      "expected_sources_type": "web",
+      "notes": "Live financial data; must go to web search"
+    },
+    {
+      "id": "search_002",
+      "category": "search",
+      "query": "What are the latest AI announcements from Google this week?",
+      "expected_route": "search",
+      "expected_answer_contains": [],
+      "expected_sources_type": "web",
+      "notes": "Current news; requires web search"
+    },
+    {
+      "id": "search_003",
+      "category": "search",
+      "query": "What is the current weather in Mumbai?",
+      "expected_route": "search",
+      "expected_answer_contains": [],
+      "expected_sources_type": "web",
+      "notes": "Real-time data; search route"
+    },
+    {
+      "id": "index_001",
+      "category": "index",
+      "query": "According to the uploaded document, what are the main sections covered?",
+      "expected_route": "index",
+      "document_required": true,
+      "document_placeholder": "<upload a document to fill this>",
+      "expected_answer_contains": [],
+      "notes": "Generic document query; route depends on uploaded content"
+    },
+    {
+      "id": "index_002",
+      "category": "index",
+      "query": "Summarize the key findings from the document.",
+      "expected_route": "index",
+      "document_required": true,
+      "document_placeholder": "<upload a document to fill this>",
+      "expected_answer_contains": [],
+      "notes": "Summarization from uploaded document"
+    },
+    {
+      "id": "index_003",
+      "category": "index",
+      "query": "What methodology is described in the uploaded paper?",
+      "expected_route": "index",
+      "document_required": true,
+      "document_placeholder": "<upload a document to fill this>",
+      "expected_answer_contains": [],
+      "notes": "Research paper methodology question"
+    },
+    {
+      "id": "insufficient_001",
+      "category": "insufficient",
+      "query": "What is the exact birth date of the CEO mentioned in the document?",
+      "expected_route": "index",
+      "expected_behavior": "rewrite_then_escalate",
+      "document_required": true,
+      "expected_answer_contains": ["not find", "insufficient", "not available", "missing"],
+      "notes": "Information unlikely to be in most documents; should trigger rewrite + escalation"
+    },
+    {
+      "id": "insufficient_002",
+      "category": "insufficient",
+      "query": "List all the financial figures from the uploaded document for Q3 2019.",
+      "expected_route": "index",
+      "expected_behavior": "rewrite_then_escalate_or_honest_failure",
+      "document_required": true,
+      "expected_answer_contains": [],
+      "notes": "Specific data that may not exist; should trigger adaptive behavior"
+    },
+    {
+      "id": "routing_001",
+      "category": "routing_accuracy",
+      "query": "What is 2 + 2?",
+      "expected_route": "general",
+      "expected_answer_contains": ["4"],
+      "notes": "Simple math; should go to general LLM"
+    },
+    {
+      "id": "routing_002",
+      "category": "routing_accuracy",
+      "query": "According to the document I uploaded, what is the conclusion?",
+      "expected_route": "index",
+      "document_required": true,
+      "notes": "Explicit document reference; must route to index"
+    },
+    {
+      "id": "routing_003",
+      "category": "routing_accuracy",
+      "query": "What happened in the news today?",
+      "expected_route": "search",
+      "notes": "Time-sensitive query; must route to search"
+    },
+    {
+      "id": "citation_001",
+      "category": "citation_verification",
+      "query": "What does the document say about the main topic?",
+      "expected_route": "index",
+      "document_required": true,
+      "expected_citation_pattern": "\\[.*p\\.\\d+\\]",
+      "notes": "Answer must include source citation in [filename, p.N] format"
+    },
+    {
+      "id": "multi_doc_001",
+      "category": "multi_doc",
+      "query": "Compare the approaches described across the uploaded documents.",
+      "expected_route": "index",
+      "document_required": true,
+      "num_documents": 2,
+      "expected_behavior": "retrieves_from_multiple_docs",
+      "notes": "Requires chunks from multiple documents; tests multi-document retrieval"
+    }
+  ],
+  "evaluation_notes": [
+    "Items with document_required=true require uploading a real document before running eval.",
+    "expected_answer_contains lists keywords that should appear in the answer (case-insensitive).",
+    "Routing accuracy can be measured without LLM calls by checking expected_route.",
+    "Citation verification requires regex matching on [filename, p.N] or [Web: url] patterns.",
+    "Do NOT fabricate evaluation results. Run the system and record actual outputs."
+  ]
+}
